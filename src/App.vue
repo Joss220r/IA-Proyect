@@ -14,11 +14,19 @@ const settings = ref({ ...defaultSettings })
 const currentIterationIndex = ref(0)
 const currentStepIndex = ref(0)
 const predictionX = ref(42)
+const modelColors = ['#c24b36', '#236c7a', '#6f5aa7', '#b7791f', '#2f855a', '#805ad5']
 
 const training = computed(() => calculateTraining(rows.value, settings.value))
 const currentIteration = computed(() => training.value.iterations[currentIterationIndex.value])
 const currentStep = computed(() => stepDefinitions[currentStepIndex.value])
 const finalPrediction = computed(() => predict(training.value.finalTheta, Number(predictionX.value)))
+const previousIteration = computed(() =>
+  currentIterationIndex.value > 0 ? training.value.iterations[currentIterationIndex.value - 1] : null
+)
+const errorDelta = computed(() => {
+  if (!previousIteration.value || !currentIteration.value) return null
+  return currentIteration.value.totalError - previousIteration.value.totalError
+})
 
 const chart = computed(() => {
   const allX = [
@@ -28,8 +36,14 @@ const chart = computed(() => {
   const allY = training.value.rows.map((row) => row.y)
   const xMin = Math.min(...allX, 0)
   const xMax = Math.max(...allX, 45)
-  const yMin = Math.min(...allY, 0)
-  const yMax = Math.max(...allY, finalPrediction.value, 150)
+  const lineX1 = xMin
+  const lineX2 = xMax
+  const modelYValues = training.value.iterations.flatMap((iteration) => [
+    predict(iteration.theta, lineX1),
+    predict(iteration.theta, lineX2)
+  ])
+  const yMin = Math.min(...allY, finalPrediction.value, ...modelYValues, 0)
+  const yMax = Math.max(...allY, finalPrediction.value, ...modelYValues, 150)
   const width = 720
   const height = 360
   const padding = 44
@@ -39,16 +53,24 @@ const chart = computed(() => {
   const yRange = Math.max(1, yMax - yMin)
   const scaleX = (x) => padding + ((x - xMin) / xRange) * innerWidth
   const scaleY = (y) => height - padding - ((y - yMin) / yRange) * innerHeight
-  const lineX1 = xMin
-  const lineX2 = xMax
-  const visibleIterations = training.value.iterations.slice(0, currentIterationIndex.value + 1)
-  const lines = visibleIterations.map((iteration) => ({
+  const lines = training.value.iterations.map((iteration) => ({
     index: iteration.index,
     x1: scaleX(lineX1),
     y1: scaleY(predict(iteration.theta, lineX1)),
     x2: scaleX(lineX2),
     y2: scaleY(predict(iteration.theta, lineX2)),
+    color: getModelColor(iteration.index),
     active: iteration.index === currentIteration.value?.index
+  }))
+  const xTicks = buildTicks(xMin, xMax, 5).map((value) => ({
+    value,
+    x: scaleX(value),
+    y: height - padding
+  }))
+  const yTicks = buildTicks(yMin, yMax, 5).map((value) => ({
+    value,
+    x: padding,
+    y: scaleY(value)
   }))
 
   return {
@@ -61,7 +83,42 @@ const chart = computed(() => {
     yMax,
     scaleX,
     scaleY,
-    lines
+    lines,
+    xTicks,
+    yTicks
+  }
+})
+
+const errorChart = computed(() => {
+  const width = 720
+  const height = 220
+  const padding = 36
+  const errors = training.value.iterations.map((iteration) => iteration.totalError)
+  const maxError = Math.max(...errors, 1)
+  const minIndex = 1
+  const maxIndex = Math.max(training.value.iterations.length, 1)
+  const scaleX = (index) =>
+    padding + ((index - minIndex) / Math.max(1, maxIndex - minIndex)) * (width - padding * 2)
+  const scaleY = (error) =>
+    height - padding - (error / maxError) * (height - padding * 2)
+  const points = training.value.iterations.map((iteration) => ({
+    index: iteration.index,
+    error: iteration.totalError,
+    x: scaleX(iteration.index),
+    y: scaleY(iteration.totalError),
+    active: iteration.index === currentIteration.value?.index
+  }))
+  const path = points
+    .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x} ${point.y}`)
+    .join(' ')
+
+  return {
+    width,
+    height,
+    padding,
+    points,
+    path,
+    maxError
   }
 })
 
@@ -137,6 +194,51 @@ function goToIteration(index) {
 
 function isStepActive(stepId) {
   return currentStep.value?.id === stepId
+}
+
+function getModelColor(index) {
+  return modelColors[(index - 1) % modelColors.length]
+}
+
+function buildTicks(min, max, count) {
+  if (count <= 1) return [min]
+  const step = (max - min) / (count - 1)
+  return Array.from({ length: count }, (_, index) => min + step * index)
+}
+
+function stepExample(iteration, stepId) {
+  const first = iteration?.table[0]
+  if (!first) return ''
+
+  const examples = {
+    predictions: `Primer dato: y^ = ${formatNumber(iteration.theta.b, 4)} + ${formatNumber(
+      iteration.theta.m,
+      4
+    )}(${formatNumber(first.x, 2)}) = ${formatNumber(first.prediction, 4)}`,
+    errors: `Primer dato: error = ${formatNumber(first.prediction, 4)} - ${formatNumber(
+      first.y,
+      2
+    )} = ${formatNumber(first.error, 4)}`,
+    squared: `Primer dato: error^2 = ${formatNumber(first.error, 4)}^2 = ${formatNumber(
+      first.squaredError,
+      4
+    )}`,
+    total: `Error total = suma de todos los error^2 = ${formatNumber(iteration.totalError, 4)}`,
+    matrix: `Para X = ${formatNumber(first.x, 2)}, la fila de X_b es [1, ${formatNumber(
+      first.x,
+      2
+    )}]`,
+    gradients: `Gradientes: b = ${formatNumber(iteration.gradients.b, 4)}, m = ${formatNumber(
+      iteration.gradients.m,
+      4
+    )}`,
+    update: `Nuevo theta: b = ${formatNumber(iteration.nextTheta.b, 4)}, m = ${formatNumber(
+      iteration.nextTheta.m,
+      4
+    )}`
+  }
+
+  return examples[stepId] ?? ''
 }
 </script>
 
@@ -287,6 +389,25 @@ function isStepActive(stepId) {
           </button>
         </div>
 
+        <article class="education-panel">
+          <div>
+            <span>Formula activa</span>
+            <code>{{ currentStep.formula }}</code>
+          </div>
+          <div>
+            <span>Por que importa</span>
+            <p>{{ currentStep.why }}</p>
+          </div>
+          <div>
+            <span>Efecto en el modelo</span>
+            <p>{{ currentStep.effect }}</p>
+          </div>
+          <div>
+            <span>Ejemplo con los datos actuales</span>
+            <p>{{ stepExample(currentIteration, currentStep.id) }}</p>
+          </div>
+        </article>
+
         <div class="math-grid">
           <article class="table-card large">
             <h3>Tabla de calculos</h3>
@@ -417,7 +538,7 @@ function isStepActive(stepId) {
       <div class="panel-heading">
         <div>
           <h2>Grafico de los modelos</h2>
-          <p>Los puntos son los datos reales. Las lineas muestran los modelos hasta la iteracion actual.</p>
+          <p>Los puntos son los datos reales. Las lineas comparan todos los modelos calculados.</p>
         </div>
         <label class="prediction-input">
           <span>Predecir X</span>
@@ -448,12 +569,20 @@ function isStepActive(stepId) {
           />
           <g class="grid-lines">
             <line
-              v-for="tick in 5"
-              :key="`y-${tick}`"
+              v-for="tick in chart.yTicks"
+              :key="`grid-y-${tick.value}`"
               :x1="chart.padding"
               :x2="chart.width - chart.padding"
-              :y1="chart.padding + ((tick - 1) / 4) * (chart.height - chart.padding * 2)"
-              :y2="chart.padding + ((tick - 1) / 4) * (chart.height - chart.padding * 2)"
+              :y1="tick.y"
+              :y2="tick.y"
+            />
+            <line
+              v-for="tick in chart.xTicks"
+              :key="`grid-x-${tick.value}`"
+              :x1="tick.x"
+              :x2="tick.x"
+              :y1="chart.padding"
+              :y2="chart.height - chart.padding"
             />
           </g>
           <line
@@ -463,6 +592,7 @@ function isStepActive(stepId) {
             :y1="line.y1"
             :x2="line.x2"
             :y2="line.y2"
+            :style="{ stroke: line.color }"
             :class="['model-line', { active: line.active }]"
           />
           <circle
@@ -485,7 +615,45 @@ function isStepActive(stepId) {
           <text :x="chart.width - chart.padding + 14" :y="chart.height - chart.padding + 4" class="axis-label">
             X
           </text>
+          <text
+            v-for="tick in chart.yTicks"
+            :key="`label-y-${tick.value}`"
+            :x="chart.padding - 8"
+            :y="tick.y + 4"
+            class="tick-label"
+            text-anchor="end"
+          >
+            {{ formatNumber(tick.value, 0) }}
+          </text>
+          <text
+            v-for="tick in chart.xTicks"
+            :key="`label-x-${tick.value}`"
+            :x="tick.x"
+            :y="chart.height - chart.padding + 22"
+            class="tick-label"
+            text-anchor="middle"
+          >
+            {{ formatNumber(tick.value, 0) }}
+          </text>
         </svg>
+      </div>
+
+      <div class="model-legend">
+        <button
+          v-for="(iteration, index) in training.iterations"
+          :key="`legend-${iteration.index}`"
+          type="button"
+          :class="{ active: index === currentIterationIndex }"
+          @click="goToIteration(index)"
+        >
+          <span class="legend-dot" :style="{ background: getModelColor(iteration.index) }"></span>
+          <span>Iteracion {{ iteration.index }}</span>
+          <strong>
+            y = {{ formatNumber(iteration.theta.m, 3) }}X
+            {{ iteration.theta.b >= 0 ? '+' : '-' }}
+            {{ formatNumber(Math.abs(iteration.theta.b), 3) }}
+          </strong>
+        </button>
       </div>
 
       <div class="summary-grid">
@@ -505,6 +673,66 @@ function isStepActive(stepId) {
           <span>Convencion de gradiente</span>
           <strong>X_b^T * error</strong>
         </div>
+      </div>
+    </section>
+
+    <section class="visual-section">
+      <div class="panel-heading">
+        <div>
+          <h2>Convergencia del error</h2>
+          <p>Esta vista compara el error total del modelo en cada iteracion calculada.</p>
+        </div>
+        <div class="error-delta" :class="{ worse: errorDelta > 0, better: errorDelta < 0 }">
+          <span>Cambio vs anterior</span>
+          <strong>{{ errorDelta === null ? 'Sin comparacion' : formatNumber(errorDelta, 2) }}</strong>
+        </div>
+      </div>
+
+      <div class="chart-wrap">
+        <svg
+          class="chart compact"
+          :viewBox="`0 0 ${errorChart.width} ${errorChart.height}`"
+          role="img"
+          aria-label="Grafico de convergencia del error"
+        >
+          <line
+            :x1="errorChart.padding"
+            :y1="errorChart.height - errorChart.padding"
+            :x2="errorChart.width - errorChart.padding"
+            :y2="errorChart.height - errorChart.padding"
+            class="axis"
+          />
+          <line
+            :x1="errorChart.padding"
+            :y1="errorChart.padding"
+            :x2="errorChart.padding"
+            :y2="errorChart.height - errorChart.padding"
+            class="axis"
+          />
+          <path :d="errorChart.path" class="error-path" />
+          <g v-for="point in errorChart.points" :key="`error-point-${point.index}`">
+            <circle
+              :cx="point.x"
+              :cy="point.y"
+              r="6"
+              :class="['error-point', { active: point.active }]"
+            />
+            <text :x="point.x" :y="errorChart.height - 10" class="tick-label" text-anchor="middle">
+              {{ point.index }}
+            </text>
+          </g>
+          <text :x="errorChart.padding" :y="errorChart.padding - 12" class="axis-label">
+            Error
+          </text>
+          <text
+            :x="errorChart.width - errorChart.padding"
+            :y="errorChart.padding - 12"
+            class="axis-label"
+            text-anchor="end"
+          >
+            Iteracion
+          </text>
+        </svg>
       </div>
     </section>
   </main>

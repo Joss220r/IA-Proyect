@@ -12,7 +12,11 @@ un modelo de regresion lineal simple con descenso por gradiente.
 - Convencion matematica de la hoja de trabajo:
   `gradientes = X_b^T * error`.
 - Controles para avanzar, retroceder y ejecutar una iteracion completa.
-- Grafico SVG de puntos reales y lineas de regresion por iteracion.
+- Grafico SVG con ejes, marcas, puntos reales, lineas de regresion por iteracion
+  y leyenda interactiva de modelos.
+- Grafico de convergencia del error por iteracion.
+- Modo educativo por paso con formula, importancia, efecto en el modelo y ejemplo
+  usando los datos actuales.
 - Prediccion dinamica para cualquier valor de `X`, cargada por defecto con `42`.
 
 ## Comandos
