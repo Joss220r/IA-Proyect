@@ -15,6 +15,23 @@ const currentIterationIndex = ref(0)
 const currentStepIndex = ref(0)
 const predictionX = ref(42)
 const modelColors = ['#c24b36', '#236c7a', '#6f5aa7', '#b7791f', '#2f855a', '#805ad5']
+const learningRateOptions = ref([0.0001, 0.0003, 0.0007, 0.001])
+const chatQuestion = ref('')
+const chatMessages = ref([
+  {
+    role: 'assistant',
+    text:
+      'Hola. Puedo ayudarte con regresion lineal, pendiente m, intercepto b, learning rate, errores, gradientes, matrices y predicciones del modelo actual.'
+  }
+])
+const suggestedQuestions = [
+  'Que es m?',
+  'Que es b?',
+  'Por que sube el error?',
+  'Cual es el modelo actual?',
+  'Prediccion para X = 42',
+  'Que es el learning rate?'
+]
 
 const training = computed(() => calculateTraining(rows.value, settings.value))
 const currentIteration = computed(() => training.value.iterations[currentIterationIndex.value])
@@ -27,6 +44,38 @@ const errorDelta = computed(() => {
   if (!previousIteration.value || !currentIteration.value) return null
   return currentIteration.value.totalError - previousIteration.value.totalError
 })
+const learningRateComparison = computed(() =>
+  learningRateOptions.value.map((learningRate, index) => {
+    const result = calculateTraining(rows.value, {
+      ...settings.value,
+      learningRate
+    })
+    const errors = result.iterations.map((iteration) => iteration.totalError)
+    const finalError = errors.at(-1) ?? 0
+    const initialError = errors[0] ?? 0
+
+    return {
+      id: `${learningRate}-${index}`,
+      learningRate,
+      result,
+      errors,
+      finalError,
+      initialError,
+      finalTheta: result.finalTheta,
+      color: modelColors[index % modelColors.length],
+      improved: finalError < initialError
+    }
+  })
+)
+const bestLearningRate = computed(() =>
+  learningRateComparison.value.reduce(
+    (best, item) => (!best || item.finalError < best.finalError ? item : best),
+    null
+  )
+)
+const maxComparisonError = computed(() =>
+  Math.max(...learningRateComparison.value.map((item) => item.finalError), 1)
+)
 
 const chart = computed(() => {
   const allX = [
@@ -239,6 +288,116 @@ function stepExample(iteration, stepId) {
   }
 
   return examples[stepId] ?? ''
+}
+
+function updateLearningRateOption(index, value) {
+  const nextValue = Number(value)
+  learningRateOptions.value[index] = Number.isFinite(nextValue) && nextValue >= 0 ? nextValue : 0
+}
+
+function normalizeText(value) {
+  return value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function hasAny(words, options) {
+  return options.some((option) => words.includes(option))
+}
+
+function askChat(question = chatQuestion.value) {
+  const text = String(question).trim()
+  if (!text) return
+
+  chatMessages.value.push({ role: 'user', text })
+  chatMessages.value.push({ role: 'assistant', text: answerQuestion(text) })
+  chatQuestion.value = ''
+}
+
+function answerQuestion(question) {
+  const normalized = normalizeText(question)
+  const words = normalized.split(' ').filter(Boolean)
+  const theta = currentIteration.value?.theta ?? training.value.finalTheta
+  const finalTheta = training.value.finalTheta
+  const prediction = predict(finalTheta, Number(predictionX.value))
+  const gradientB = currentIteration.value?.gradients.b ?? 0
+  const gradientM = currentIteration.value?.gradients.m ?? 0
+
+  if (hasAny(words, ['m', 'pendiente', 'slope', 'inclinacion'])) {
+    return `m es la pendiente. Indica cuanto cambia la prediccion cuando X aumenta una unidad. En la iteracion actual m = ${formatNumber(
+      theta.m,
+      6
+    )}.`
+  }
+
+  if (hasAny(words, ['b', 'intercepto', 'sesgo', 'bias'])) {
+    return `b es el intercepto o sesgo. Representa el valor base de la recta cuando X = 0. En la iteracion actual b = ${formatNumber(
+      theta.b,
+      6
+    )}.`
+  }
+
+  if (
+    normalized.includes('learning rate') ||
+    hasAny(words, ['aprendizaje', 'tasa', 'rate'])
+  ) {
+    return `El learning rate controla el tamano del cambio aplicado a b y m. Ahora vale ${formatNumber(
+      settings.value.learningRate,
+      6
+    )}. Si es muy grande, el error puede crecer; si es muy pequeno, el entrenamiento avanza lento.`
+  }
+
+  if (hasAny(words, ['gradiente', 'gradientes', 'gradient'])) {
+    return `Los gradientes indican como actualizar los parametros. En esta hoja se usan como X_b^T * error. Actualmente gradiente_b = ${formatNumber(
+      gradientB,
+      4
+    )} y gradiente_m = ${formatNumber(gradientM, 4)}.`
+  }
+
+  if (hasAny(words, ['error', 'errores', 'cuadratico', 'convergencia'])) {
+    return `El error mide que tan lejos estan las predicciones de los datos reales. En la iteracion actual el error total es ${formatNumber(
+      currentIteration.value?.totalError ?? 0,
+      4
+    )}. La grafica de convergencia permite ver si baja o sube entre iteraciones.`
+  }
+
+  if (hasAny(words, ['modelo', 'ecuacion', 'recta', 'actual'])) {
+    return `El modelo actual es y = ${formatNumber(theta.m, 6)}X ${
+      theta.b >= 0 ? '+' : '-'
+    } ${formatNumber(Math.abs(theta.b), 6)}. El modelo final calculado es y = ${formatNumber(
+      finalTheta.m,
+      6
+    )}X ${finalTheta.b >= 0 ? '+' : '-'} ${formatNumber(Math.abs(finalTheta.b), 6)}.`
+  }
+
+  if (hasAny(words, ['prediccion', 'predecir', '42', 'temperatura'])) {
+    return `Con el modelo final, para X = ${formatNumber(Number(predictionX.value), 2)} la prediccion es ${formatNumber(
+      prediction,
+      2
+    )} bebidas. Puedes cambiar el valor en el campo "Predecir X".`
+  }
+
+  if (hasAny(words, ['regresion', 'lineal'])) {
+    return 'La regresion lineal simple busca una recta que relacione una variable X con una variable y. En este caso X es temperatura y y es bebidas frias vendidas.'
+  }
+
+  if (hasAny(words, ['descenso', 'iteracion', 'entrenamiento'])) {
+    return 'El descenso por gradiente repite estos pasos: predecir, calcular errores, calcular gradientes y actualizar b y m. Cada iteracion produce una recta nueva.'
+  }
+
+  if (hasAny(words, ['matriz', 'matrices', 'xb', 'theta'])) {
+    return 'X_b es la matriz con una columna de unos y una columna X. theta contiene [b, m]. Con X_b^T * error se calculan los dos gradientes de la hoja.'
+  }
+
+  if (hasAny(words, ['empeora', 'sube', 'aumenta', 'grande'])) {
+    return 'Si el error sube, normalmente el learning rate es grande para la escala de los gradientes. En este ejercicio, usar X_b^T * error produce gradientes grandes, por eso conviene comparar learning rates.'
+  }
+
+  return 'Puedo responder sobre regresion lineal, m, b, learning rate, error, gradientes, matrices, iteraciones, modelo actual o predicciones. Prueba preguntar: "que es m" o "por que sube el error".'
 }
 </script>
 
@@ -733,6 +892,118 @@ function stepExample(iteration, stepId) {
             Iteracion
           </text>
         </svg>
+      </div>
+    </section>
+
+    <section class="visual-section">
+      <div class="panel-heading">
+        <div>
+          <h2>Comparacion de learning rates</h2>
+          <p>Compara como cambia el error final usando los mismos datos y distintos tamanos de paso.</p>
+        </div>
+        <div class="best-rate">
+          <span>Menor error final</span>
+          <strong>{{ formatNumber(bestLearningRate?.learningRate ?? 0, 6) }}</strong>
+        </div>
+      </div>
+
+      <div class="rate-inputs">
+        <label v-for="(rate, index) in learningRateOptions" :key="`rate-input-${index}`">
+          <span>Learning rate {{ index + 1 }}</span>
+          <input
+            :value="rate"
+            type="number"
+            min="0"
+            step="0.0001"
+            @input="updateLearningRateOption(index, $event.target.value)"
+          />
+        </label>
+      </div>
+
+      <div class="rate-grid">
+        <article
+          v-for="item in learningRateComparison"
+          :key="item.id"
+          class="rate-card"
+          :class="{ best: bestLearningRate?.id === item.id }"
+        >
+          <div class="rate-card-heading">
+            <span class="legend-dot" :style="{ background: item.color }"></span>
+            <div>
+              <span>Learning rate</span>
+              <strong>{{ formatNumber(item.learningRate, 6) }}</strong>
+            </div>
+          </div>
+          <div class="rate-bar">
+            <span
+              :style="{
+                width: `${Math.max(4, (item.finalError / maxComparisonError) * 100)}%`,
+                background: item.color
+              }"
+            ></span>
+          </div>
+          <dl>
+            <div>
+              <dt>Error inicial</dt>
+              <dd>{{ formatNumber(item.initialError, 2) }}</dd>
+            </div>
+            <div>
+              <dt>Error final</dt>
+              <dd>{{ formatNumber(item.finalError, 2) }}</dd>
+            </div>
+            <div>
+              <dt>Resultado</dt>
+              <dd>{{ item.improved ? 'Bajo el error' : 'Subio el error' }}</dd>
+            </div>
+          </dl>
+        </article>
+      </div>
+    </section>
+
+    <section class="chat-section">
+      <div class="panel-heading">
+        <div>
+          <h2>Asistente educativo local</h2>
+          <p>Responde con reglas e intenciones sobre el tema y usa el estado actual de la simulacion.</p>
+        </div>
+      </div>
+
+      <div class="chat-layout">
+        <div class="chat-window" aria-live="polite">
+          <div
+            v-for="(message, index) in chatMessages"
+            :key="`chat-${index}`"
+            :class="['chat-message', message.role]"
+          >
+            <span>{{ message.role === 'user' ? 'Tu' : 'Asistente' }}</span>
+            <p>{{ message.text }}</p>
+          </div>
+        </div>
+
+        <form class="chat-form" @submit.prevent="askChat()">
+          <label>
+            <span>Pregunta</span>
+            <input
+              v-model="chatQuestion"
+              type="text"
+              placeholder="Ejemplo: que es m?"
+              autocomplete="off"
+            />
+          </label>
+          <button type="submit" class="primary-button">Enviar</button>
+        </form>
+
+        <div class="suggestion-row">
+          <button
+            v-for="question in suggestedQuestions"
+            :key="question"
+            type="button"
+            class="secondary-button"
+            @click="askChat(question)"
+          >
+            {{ question }}
+          </button>
+        </div>
       </div>
     </section>
   </main>

@@ -15,8 +15,11 @@ un modelo de regresion lineal simple con descenso por gradiente.
 - Grafico SVG con ejes, marcas, puntos reales, lineas de regresion por iteracion
   y leyenda interactiva de modelos.
 - Grafico de convergencia del error por iteracion.
+- Comparador dinamico de learning rates para observar cual reduce mas el error.
 - Modo educativo por paso con formula, importancia, efecto en el modelo y ejemplo
   usando los datos actuales.
+- Chatbot educativo local basado en reglas, intenciones y respuestas contextuales
+  del modelo actual.
 - Prediccion dinamica para cualquier valor de `X`, cargada por defecto con `42`.
 
 ## Comandos

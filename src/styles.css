@@ -82,6 +82,7 @@ input:focus {
 .control-panel,
 .simulation-panel,
 .visual-section,
+.chat-section,
 .table-card {
   border: 1px solid #dce5e8;
   border-radius: 8px;
@@ -188,6 +189,7 @@ h3 {
 .control-panel,
 .simulation-panel,
 .visual-section,
+.chat-section,
 .table-card {
   padding: 1rem;
 }
@@ -421,7 +423,10 @@ label span {
   stroke-dasharray: 8 6;
   stroke-linecap: round;
   stroke-width: 3;
-  transition: all 260ms ease;
+  transition:
+    stroke 260ms ease,
+    stroke-width 260ms ease,
+    opacity 260ms ease;
 }
 
 .model-line.active {
@@ -497,6 +502,7 @@ label span {
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 4;
+  transition: d 260ms ease;
 }
 
 .error-point {
@@ -537,6 +543,171 @@ label span {
   margin-top: 1rem;
 }
 
+.best-rate {
+  min-width: 190px;
+  border: 1px solid #dce5e8;
+  border-radius: 8px;
+  background: #f8fafb;
+  padding: 0.8rem;
+}
+
+.best-rate span,
+.rate-card span {
+  display: block;
+  margin-bottom: 0.28rem;
+  color: #607782;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.best-rate strong {
+  color: #173f48;
+}
+
+.rate-inputs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin-bottom: 1rem;
+}
+
+.rate-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.rate-card {
+  border: 1px solid #dce5e8;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 0.85rem;
+}
+
+.rate-card.best {
+  border-color: #2f7d8c;
+  background: #e7f4f6;
+}
+
+.rate-card-heading {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.rate-card-heading .legend-dot {
+  flex: 0 0 auto;
+}
+
+.rate-card-heading strong {
+  color: #16232a;
+}
+
+.rate-bar {
+  height: 10px;
+  margin: 0.8rem 0;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf2f4;
+}
+
+.rate-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 260ms ease;
+}
+
+.rate-card dl {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.rate-card dl div {
+  display: flex;
+  gap: 0.8rem;
+  justify-content: space-between;
+  border-top: 1px solid #e3eaed;
+  padding-top: 0.48rem;
+}
+
+.rate-card dt {
+  color: #607782;
+  font-size: 0.78rem;
+  font-weight: 750;
+}
+
+.rate-card dd {
+  margin: 0;
+  color: #16232a;
+  font-weight: 800;
+  text-align: right;
+}
+
+.chat-section {
+  margin-top: 1rem;
+}
+
+.chat-layout {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.chat-window {
+  display: grid;
+  gap: 0.65rem;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid #dce5e8;
+  border-radius: 8px;
+  background: #f8fafb;
+  padding: 0.85rem;
+}
+
+.chat-message {
+  width: min(760px, 92%);
+  border: 1px solid #dce5e8;
+  border-radius: 8px;
+  background: #ffffff;
+  padding: 0.7rem 0.8rem;
+}
+
+.chat-message.user {
+  justify-self: end;
+  border-color: #b7d5dc;
+  background: #e7f4f6;
+}
+
+.chat-message span {
+  display: block;
+  margin-bottom: 0.28rem;
+  color: #607782;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.chat-message p {
+  margin-bottom: 0;
+  color: #263d46;
+  line-height: 1.45;
+}
+
+.chat-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: end;
+}
+
+.suggestion-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 @media (max-width: 1120px) {
   .hero-section,
   .workspace-grid {
@@ -555,7 +726,10 @@ label span {
   .math-grid,
   .matrix-layout,
   .input-grid,
-  .education-panel {
+  .education-panel,
+  .rate-inputs,
+  .rate-grid,
+  .chat-form {
     grid-template-columns: 1fr;
   }
 
