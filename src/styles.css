@@ -18,7 +18,8 @@ body {
 
 button,
 input,
-code {
+code,
+select {
   font: inherit;
 }
 
@@ -57,7 +58,8 @@ th {
   text-transform: uppercase;
 }
 
-input {
+input,
+select {
   width: 100%;
   border: 1px solid #cbd7db;
   border-radius: 6px;
@@ -67,7 +69,8 @@ input {
   outline: none;
 }
 
-input:focus {
+input:focus,
+select:focus {
   border-color: #2f7d8c;
   box-shadow: 0 0 0 3px rgba(47, 125, 140, 0.16);
 }
@@ -208,6 +211,19 @@ h3 {
   gap: 0.8rem;
 }
 
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.75rem;
+}
+
+.preset-row .secondary-button {
+  min-height: 34px;
+  padding: 0.45rem 0.5rem;
+  font-size: 0.86rem;
+}
+
 label span {
   display: block;
   margin-bottom: 0.36rem;
@@ -238,6 +254,7 @@ label span {
 .primary-button,
 .secondary-button,
 .icon-button,
+.link-button,
 .step-strip button,
 .iteration-tabs button {
   min-height: 38px;
@@ -269,6 +286,15 @@ label span {
 .icon-button.danger {
   background: #f7e8e6;
   color: #a34234;
+}
+
+.link-button {
+  min-height: auto;
+  margin-top: 0.6rem;
+  background: transparent;
+  color: #236c7a;
+  padding: 0;
+  text-align: left;
 }
 
 .nav-buttons {
@@ -305,6 +331,48 @@ label span {
 
 .iteration-tabs {
   margin-top: 0.6rem;
+}
+
+.playback-panel {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 180px;
+  gap: 0.8rem;
+  align-items: end;
+  margin-top: 0.75rem;
+  border: 1px solid #dce5e8;
+  border-radius: 8px;
+  background: #f8fafb;
+  padding: 0.85rem;
+}
+
+.playback-panel > div:first-child span,
+.diagnosis-panel span {
+  display: block;
+  margin-bottom: 0.28rem;
+  color: #607782;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.playback-panel strong {
+  color: #16232a;
+}
+
+.progress-track {
+  grid-column: 1 / -1;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #edf2f4;
+}
+
+.progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #236c7a;
+  transition: width 260ms ease;
 }
 
 .education-panel {
@@ -348,6 +416,45 @@ label span {
   padding: 0.52rem 0.6rem;
   font-weight: 800;
   overflow-wrap: anywhere;
+}
+
+.diagnosis-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.85fr);
+  gap: 1rem;
+  margin-top: 0.75rem;
+  border: 1px solid #dce5e8;
+  border-radius: 8px;
+  background: #f8fafb;
+  padding: 0.95rem;
+}
+
+.diagnosis-panel.better {
+  border-color: #8abf99;
+  background: #edf8f0;
+}
+
+.diagnosis-panel.worse {
+  border-color: #d7a39a;
+  background: #fbefed;
+}
+
+.diagnosis-panel h3 {
+  margin-bottom: 0.35rem;
+}
+
+.diagnosis-panel p {
+  margin-bottom: 0;
+  color: #263d46;
+  line-height: 1.45;
+}
+
+.diagnosis-panel ul {
+  display: grid;
+  gap: 0.48rem;
+  margin: 0;
+  padding-left: 1.1rem;
+  color: #263d46;
 }
 
 .math-grid {
@@ -726,7 +833,10 @@ label span {
   .math-grid,
   .matrix-layout,
   .input-grid,
+  .preset-row,
   .education-panel,
+  .diagnosis-panel,
+  .playback-panel,
   .rate-inputs,
   .rate-grid,
   .chat-form {

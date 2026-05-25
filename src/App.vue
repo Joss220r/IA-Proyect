@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   calculateTraining,
   defaultRows,
@@ -14,6 +14,9 @@ const settings = ref({ ...defaultSettings })
 const currentIterationIndex = ref(0)
 const currentStepIndex = ref(0)
 const predictionX = ref(42)
+const isPlaying = ref(false)
+const playbackDelay = ref(1200)
+let playbackTimer = null
 const modelColors = ['#c24b36', '#236c7a', '#6f5aa7', '#b7791f', '#2f855a', '#805ad5']
 const learningRateOptions = ref([0.0001, 0.0003, 0.0007, 0.001])
 const chatQuestion = ref('')
@@ -27,10 +30,13 @@ const chatMessages = ref([
 const suggestedQuestions = [
   'Que es m?',
   'Que es b?',
+  'Explica este paso',
   'Por que sube el error?',
+  'Que learning rate conviene?',
+  'Que son los gradientes?',
   'Cual es el modelo actual?',
   'Prediccion para X = 42',
-  'Que es el learning rate?'
+  'Cuantas iteraciones hay?'
 ]
 
 const training = computed(() => calculateTraining(rows.value, settings.value))
@@ -43,6 +49,11 @@ const previousIteration = computed(() =>
 const errorDelta = computed(() => {
   if (!previousIteration.value || !currentIteration.value) return null
   return currentIteration.value.totalError - previousIteration.value.totalError
+})
+const playbackProgress = computed(() => {
+  const totalSteps = training.value.iterations.length * stepDefinitions.length
+  const currentStepNumber = currentIterationIndex.value * stepDefinitions.length + currentStepIndex.value + 1
+  return totalSteps > 0 ? (currentStepNumber / totalSteps) * 100 : 0
 })
 const learningRateComparison = computed(() =>
   learningRateOptions.value.map((learningRate, index) => {
@@ -76,6 +87,81 @@ const bestLearningRate = computed(() =>
 const maxComparisonError = computed(() =>
   Math.max(...learningRateComparison.value.map((item) => item.finalError), 1)
 )
+const errorDiagnosis = computed(() => {
+  const iteration = currentIteration.value
+  if (!iteration) {
+    return {
+      level: 'neutral',
+      title: 'Sin datos suficientes',
+      summary: 'Agrega datos X, y para calcular el entrenamiento.',
+      points: []
+    }
+  }
+
+  const gradientMagnitude = Math.abs(iteration.gradients.b) + Math.abs(iteration.gradients.m)
+  const rate = Number(settings.value.learningRate)
+
+  if (errorDelta.value === null) {
+    return {
+      level: 'neutral',
+      title: 'Primera iteracion observada',
+      summary:
+        'Todavia no hay una iteracion anterior para comparar, pero ya se puede revisar la escala de los gradientes.',
+      points: [
+        `Error total actual: ${formatNumber(iteration.totalError, 2)}.`,
+        `Gradiente b: ${formatNumber(iteration.gradients.b, 2)} y gradiente m: ${formatNumber(
+          iteration.gradients.m,
+          2
+        )}.`,
+        `Learning rate usado: ${formatNumber(rate, 6)}.`
+      ]
+    }
+  }
+
+  if (errorDelta.value > 0) {
+    return {
+      level: 'worse',
+      title: 'El error aumento',
+      summary:
+        'La recta se alejo de los datos en esta iteracion. Esto suele pasar cuando el learning rate es grande para la escala de los gradientes.',
+      points: [
+        `El error subio ${formatNumber(errorDelta.value, 2)} respecto a la iteracion anterior.`,
+        `La magnitud combinada de gradientes es ${formatNumber(gradientMagnitude, 2)}.`,
+        bestLearningRate.value
+          ? `En el comparador, ${formatNumber(
+              bestLearningRate.value.learningRate,
+              6
+            )} termina con menor error para esta configuracion.`
+          : 'Prueba un learning rate menor en el comparador.'
+      ]
+    }
+  }
+
+  if (errorDelta.value < 0) {
+    return {
+      level: 'better',
+      title: 'El error disminuyo',
+      summary:
+        'La actualizacion acerco la recta a los datos reales. El paso aplicado ayudo al modelo en esta iteracion.',
+      points: [
+        `El error bajo ${formatNumber(Math.abs(errorDelta.value), 2)} respecto a la iteracion anterior.`,
+        `El learning rate ${formatNumber(rate, 6)} produjo una mejora en este paso.`,
+        'Puedes ejecutar mas iteraciones para observar si la tendencia se mantiene.'
+      ]
+    }
+  }
+
+  return {
+    level: 'neutral',
+    title: 'El error no cambio',
+    summary: 'La actualizacion no produjo diferencia visible en el error total.',
+    points: [
+      'Puede ocurrir si los gradientes son cero o si el learning rate es demasiado pequeno.',
+      `Gradiente b: ${formatNumber(iteration.gradients.b, 2)}.`,
+      `Gradiente m: ${formatNumber(iteration.gradients.m, 2)}.`
+    ]
+  }
+})
 
 const chart = computed(() => {
   const allX = [
@@ -186,6 +272,17 @@ function clampNavigation() {
   currentStepIndex.value = Math.min(currentStepIndex.value, stepDefinitions.length - 1)
 }
 
+function updateIterations(value) {
+  const nextValue = Math.max(1, Math.min(200, Math.floor(Number(value) || 1)))
+  settings.value.iterations = nextValue
+  clampNavigation()
+}
+
+function setIterationPreset(value) {
+  settings.value.iterations = value
+  clampNavigation()
+}
+
 function addRow() {
   const last = rows.value.at(-1)
   rows.value.push({
@@ -201,6 +298,7 @@ function removeRow(index) {
 }
 
 function resetDefaults() {
+  stopPlayback()
   rows.value = defaultRows.map((row) => ({ ...row }))
   settings.value = { ...defaultSettings }
   currentIterationIndex.value = 0
@@ -232,11 +330,55 @@ function nextStep() {
   }
 }
 
+function advancePlayback() {
+  if (canGoForward.value) {
+    nextStep()
+    return
+  }
+
+  stopPlayback()
+}
+
+function startPlayback() {
+  if (isPlaying.value) return
+  if (!canGoForward.value) {
+    currentIterationIndex.value = 0
+    currentStepIndex.value = 0
+  }
+
+  isPlaying.value = true
+  playbackTimer = window.setInterval(advancePlayback, Number(playbackDelay.value))
+}
+
+function stopPlayback() {
+  isPlaying.value = false
+  if (playbackTimer) {
+    window.clearInterval(playbackTimer)
+    playbackTimer = null
+  }
+}
+
+function togglePlayback() {
+  if (isPlaying.value) {
+    stopPlayback()
+    return
+  }
+
+  startPlayback()
+}
+
+function resetPlayback() {
+  stopPlayback()
+  currentIterationIndex.value = 0
+  currentStepIndex.value = 0
+}
+
 function runIteration() {
   currentStepIndex.value = stepDefinitions.length - 1
 }
 
 function goToIteration(index) {
+  stopPlayback()
   currentIterationIndex.value = index
   currentStepIndex.value = 0
 }
@@ -318,6 +460,10 @@ function askChat(question = chatQuestion.value) {
   chatQuestion.value = ''
 }
 
+function explainCurrentStep() {
+  askChat('Explica este paso')
+}
+
 function answerQuestion(question) {
   const normalized = normalizeText(question)
   const words = normalized.split(' ').filter(Boolean)
@@ -326,6 +472,57 @@ function answerQuestion(question) {
   const prediction = predict(finalTheta, Number(predictionX.value))
   const gradientB = currentIteration.value?.gradients.b ?? 0
   const gradientM = currentIteration.value?.gradients.m ?? 0
+  const bestRate = bestLearningRate.value
+
+  if (normalized.includes('explica este paso') || normalized.includes('paso actual')) {
+    return `${currentStep.value.title}: ${currentStep.value.description} Formula: ${
+      currentStep.value.formula
+    }. Con los datos actuales: ${stepExample(currentIteration.value, currentStep.value.id)}.`
+  }
+
+  if (hasAny(words, ['diagnostico', 'diagnosticar', 'recomendacion', 'recomienda'])) {
+    return `${errorDiagnosis.value.title}. ${errorDiagnosis.value.summary} ${errorDiagnosis.value.points.join(
+      ' '
+    )}`
+  }
+
+  if (
+    normalized.includes('mejor learning') ||
+    normalized.includes('learning conviene') ||
+    normalized.includes('learning recomendado') ||
+    normalized.includes('rate conviene')
+  ) {
+    return bestRate
+      ? `Con los valores actuales del comparador, el learning rate con menor error final es ${formatNumber(
+          bestRate.learningRate,
+          6
+        )}, con error final ${formatNumber(bestRate.finalError, 2)}.`
+      : 'Todavia no hay suficientes datos para recomendar un learning rate.'
+  }
+
+  if (hasAny(words, ['iteraciones', 'iteracion']) && hasAny(words, ['cuantas', 'cantidad', 'numero'])) {
+    return `La simulacion esta configurada para ${settings.value.iterations} iteraciones. Puedes cambiar esa cantidad en el panel de datos de entrada, hasta 200 para mantener la app fluida.`
+  }
+
+  if (normalized.includes('y sombrero') || normalized.includes('y estimada') || words.includes('yhat')) {
+    return `y estimada, o y^, es la prediccion del modelo. Se calcula con y^ = b + mX. En este paso se compara esa prediccion contra y real.`
+  }
+
+  if (normalized.includes('error cuadratico') || normalized.includes('error al cuadrado')) {
+    return 'El error cuadratico es error^2. Sirve para que errores negativos y positivos no se cancelen, y hace que errores grandes pesen mas.'
+  }
+
+  if (hasAny(words, ['cafeteria', 'bebidas', 'fria', 'frias'])) {
+    return 'El caso representa una cafeteria que quiere estimar ventas de bebidas frias segun la temperatura. X es temperatura y y es cantidad de bebidas vendidas.'
+  }
+
+  if (normalized.includes('opcion 3') || normalized.includes('x b transpuesta') || normalized.includes('xt')) {
+    return 'Se esta usando la opcion 3 confirmada para la hoja: gradientes = X_b^T * error. Por eso no se divide entre n ni se multiplica por 2/n.'
+  }
+
+  if (hasAny(words, ['reproducir', 'automatico', 'play', 'pausar'])) {
+    return 'La reproduccion automatica avanza sola por pasos e iteraciones. Usa Reproducir para iniciar, Pausar para detener y Reiniciar recorrido para volver al primer paso.'
+  }
 
   if (hasAny(words, ['m', 'pendiente', 'slope', 'inclinacion'])) {
     return `m es la pendiente. Indica cuanto cambia la prediccion cuando X aumenta una unidad. En la iteracion actual m = ${formatNumber(
@@ -394,11 +591,17 @@ function answerQuestion(question) {
   }
 
   if (hasAny(words, ['empeora', 'sube', 'aumenta', 'grande'])) {
-    return 'Si el error sube, normalmente el learning rate es grande para la escala de los gradientes. En este ejercicio, usar X_b^T * error produce gradientes grandes, por eso conviene comparar learning rates.'
+    return `Si el error sube, normalmente el learning rate es grande para la escala de los gradientes. Diagnostico actual: ${
+      errorDiagnosis.value.summary
+    }`
   }
 
   return 'Puedo responder sobre regresion lineal, m, b, learning rate, error, gradientes, matrices, iteraciones, modelo actual o predicciones. Prueba preguntar: "que es m" o "por que sube el error".'
 }
+
+onBeforeUnmount(() => {
+  stopPlayback()
+})
 </script>
 
 <template>
@@ -457,14 +660,21 @@ function answerQuestion(question) {
           <label>
             <span>Iteraciones</span>
             <input
-              v-model.number="settings.iterations"
+              :value="settings.iterations"
               type="number"
               min="1"
-              max="50"
+              max="200"
               step="1"
-              @input="clampNavigation"
+              @input="updateIterations($event.target.value)"
             />
           </label>
+        </div>
+
+        <div class="preset-row">
+          <button type="button" class="secondary-button" @click="setIterationPreset(3)">3 iter.</button>
+          <button type="button" class="secondary-button" @click="setIterationPreset(10)">10 iter.</button>
+          <button type="button" class="secondary-button" @click="setIterationPreset(25)">25 iter.</button>
+          <button type="button" class="secondary-button" @click="setIterationPreset(50)">50 iter.</button>
         </div>
 
         <div class="editable-table">
@@ -515,6 +725,12 @@ function answerQuestion(question) {
             <button type="button" class="secondary-button" :disabled="!canGoBack" @click="previousStep">
               Anterior
             </button>
+            <button type="button" class="secondary-button" @click="togglePlayback">
+              {{ isPlaying ? 'Pausar' : 'Reproducir' }}
+            </button>
+            <button type="button" class="secondary-button" @click="resetPlayback">
+              Reiniciar recorrido
+            </button>
             <button type="button" class="secondary-button" @click="runIteration">
               Iteracion completa
             </button>
@@ -548,6 +764,26 @@ function answerQuestion(question) {
           </button>
         </div>
 
+        <div class="playback-panel">
+          <div>
+            <span>Reproduccion automatica</span>
+            <strong>
+              Iteracion {{ currentIteration?.index ?? 1 }}, paso {{ currentStepIndex + 1 }}
+            </strong>
+          </div>
+          <label>
+            <span>Velocidad</span>
+            <select v-model.number="playbackDelay">
+              <option :value="1800">Lenta</option>
+              <option :value="1200">Normal</option>
+              <option :value="650">Rapida</option>
+            </select>
+          </label>
+          <div class="progress-track" aria-label="Progreso de reproduccion">
+            <span :style="{ width: `${playbackProgress}%` }"></span>
+          </div>
+        </div>
+
         <article class="education-panel">
           <div>
             <span>Formula activa</span>
@@ -564,7 +800,21 @@ function answerQuestion(question) {
           <div>
             <span>Ejemplo con los datos actuales</span>
             <p>{{ stepExample(currentIteration, currentStep.id) }}</p>
+            <button type="button" class="link-button" @click="explainCurrentStep">
+              Explicar este paso en el chat
+            </button>
           </div>
+        </article>
+
+        <article class="diagnosis-panel" :class="errorDiagnosis.level">
+          <div>
+            <span>Diagnostico del error</span>
+            <h3>{{ errorDiagnosis.title }}</h3>
+            <p>{{ errorDiagnosis.summary }}</p>
+          </div>
+          <ul>
+            <li v-for="point in errorDiagnosis.points" :key="point">{{ point }}</li>
+          </ul>
         </article>
 
         <div class="math-grid">
